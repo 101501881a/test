@@ -137,11 +137,30 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (idx != LB_ERR) {
                 wchar_t buf[MAX_PATH]{};
                 SendMessageW(hList, LB_GETTEXT, idx, (LPARAM)buf);
-                CopySolFile(accountDir, buf);
-                if (!LaunchMitosis(L"", pid))
-                    MessageBoxW(hwnd, L"Launch failed", L"Error", MB_ICONERROR);
-                else
-                    WaitAndRenameWindows(pid, buf);
+                if (CopySolFile(accountDir, buf)) {
+                    // Use the exact path provided
+                    std::wstring gamePath = L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Mitos.is OG\\MitosisOG.exe";
+
+                    // Check if the file exists
+                    if (GetFileAttributesW(gamePath.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                        if (!LaunchMitosis(gamePath, pid)) {
+                            MessageBoxW(hwnd, L"Launch failed - Make sure the game path is correct", L"Error", MB_ICONERROR);
+                        }
+                        else {
+                            WaitAndRenameWindows(pid, buf);
+                        }
+                    }
+                    else {
+                        // File doesn't exist at the specified path
+                        MessageBoxW(hwnd, L"Could not find MitosisOG.exe at the specified path. Please check if the path is correct.", L"File Not Found", MB_ICONERROR);
+                    }
+                }
+                else {
+                    MessageBoxW(hwnd, L"Failed to copy account file", L"Error", MB_ICONERROR);
+                }
+            }
+            else {
+                MessageBoxW(hwnd, L"Please select an account first", L"Notice", MB_ICONINFORMATION);
             }
             break;
         }

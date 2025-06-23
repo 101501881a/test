@@ -1,14 +1,10 @@
 #pragma once
-#include <Windows.h>
+#include <windows.h>
 #include <vector>
-#include <cstdint>
+#include <string>
 
-bool PatchBytes(DWORD pid,
-    uintptr_t moduleBase,
-    uintptr_t offset,
-    const std::vector<BYTE>& bytes);
+// Patch bytes in another process memory
+bool PatchBytes(DWORD pid, uintptr_t base, uintptr_t offset, const std::vector<BYTE>& bytes);
 
-bool RestoreBytes(DWORD pid,
-    uintptr_t moduleBase,
-    uintptr_t offset,
-    const std::vector<BYTE>& original);
+// Restore original bytes in another process memory
+bool RestoreBytes(DWORD pid, uintptr_t base, uintptr_t offset, const std::vector<BYTE>& bytes);

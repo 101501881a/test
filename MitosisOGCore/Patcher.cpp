@@ -1,34 +1,34 @@
 #include "Patcher.h"
+#include <Windows.h>
 
-static bool WriteBytes(HANDLE hProc, uintptr_t addr, const std::vector<BYTE>& data) {
-    DWORD old;
-    if (!VirtualProtectEx(hProc, (LPVOID)addr, data.size(),
-        PAGE_EXECUTE_READWRITE, &old))
-        return false;
-    SIZE_T written;
-    bool ok = WriteProcessMemory(hProc, (LPVOID)addr,
-        data.data(), data.size(), &written)
-        && written == data.size();
-    VirtualProtectEx(hProc, (LPVOID)addr, data.size(), old, &old);
-    return ok;
+bool PatchBytes(DWORD pid, uintptr_t base, uintptr_t offset, const std::vector<BYTE>& bytes) {
+    if (pid == 0 || base == 0 || bytes.empty()) return false;
+
+    HANDLE hProcess = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ, FALSE, pid);
+    if (!hProcess) return false;
+
+    DWORD oldProtect;
+    bool result = false;
+
+    // Calculate the absolute address
+    uintptr_t address = base + offset;
+
+    // Change memory protection
+    if (VirtualProtectEx(hProcess, (LPVOID)address, bytes.size(), PAGE_EXECUTE_READWRITE, &oldProtect)) {
+        SIZE_T written;
+        // Write the bytes
+        if (WriteProcessMemory(hProcess, (LPVOID)address, bytes.data(), bytes.size(), &written)) {
+            result = (written == bytes.size());
+        }
+
+        // Restore protection
+        VirtualProtectEx(hProcess, (LPVOID)address, bytes.size(), oldProtect, &oldProtect);
+    }
+
+    CloseHandle(hProcess);
+    return result;
 }
 
-bool PatchBytes(DWORD pid,
-    uintptr_t moduleBase,
-    uintptr_t offset,
-    const std::vector<BYTE>& bytes)
-{
-    HANDLE h = OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid);
-    if (!h) return false;
-    bool ok = WriteBytes(h, moduleBase + offset, bytes);
-    CloseHandle(h);
-    return ok;
-}
-
-bool RestoreBytes(DWORD pid,
-    uintptr_t moduleBase,
-    uintptr_t offset,
-    const std::vector<BYTE>& original)
-{
-    return PatchBytes(pid, moduleBase, offset, original);
+bool RestoreBytes(DWORD pid, uintptr_t base, uintptr_t offset, const std::vector<BYTE>& bytes) {
+    return PatchBytes(pid, base, offset, bytes);
 }
