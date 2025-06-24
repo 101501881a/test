@@ -5,6 +5,7 @@
 #include <string>
 #include <thread>
 #include <atomic>
+#include <mutex>
 
 // your existing modules:
 #include "AccountManager.h"   // GetAccountDir, GetSolFiles, CopySolFile, WaitAndRenameWindows
@@ -24,6 +25,7 @@ enum ControlIDs {
     ID_SYNC_FOLLOWER,
     ID_AUTOMATE,
     ID_GEAR_DETECTION,        // Added for gear detection
+    ID_START_ALL_ACCOUNTS,    // Added for starting all accounts
     ID_LABEL,
     ID_EQUIP_STATUS_LABEL = 1007, // Specific ID used in GearRepair.cpp
     ID_EDIT_MAINTITLE,
@@ -33,6 +35,9 @@ enum ControlIDs {
 static std::wstring              accountDir;
 static std::vector<std::wstring> sols;
 static std::atomic<bool>         automationRunning{ false };
+static std::atomic<bool>         startAllAccountsRunning{ false };
+static std::thread               startAllAccountsThread;
+static std::mutex                accountsMutex;
 
 static std::vector<DWORD> GetAllPids() {
     std::vector<DWORD> pids;
@@ -64,6 +69,86 @@ static std::vector<HWND> GetWindowsForPid(DWORD pid) {
     return wins;
 }
 
+// Function to start a single account
+bool StartAccount(const std::wstring& accountName, HWND hwnd) {
+    DWORD pid = 0;
+    if (CopySolFile(accountDir, accountName)) {
+        std::wstring gamePath = L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Mitos.is OG\\MitosisOG.exe";
+        if (GetFileAttributesW(gamePath.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            if (LaunchMitosis(gamePath, pid)) {
+                WaitAndRenameWindows(pid, accountName);
+                return true;
+            }
+            else {
+                if (hwnd) MessageBoxW(hwnd, L"Launch failed - Make sure the game path is correct", L"Error", MB_ICONERROR);
+            }
+        }
+        else {
+            if (hwnd) MessageBoxW(hwnd, L"Could not find MitosisOG.exe at the specified path.", L"File Not Found", MB_ICONERROR);
+        }
+    }
+    else {
+        if (hwnd) MessageBoxW(hwnd, L"Failed to copy account file", L"Error", MB_ICONERROR);
+    }
+    return false;
+}
+
+// Thread function to start all accounts with a 3-second delay
+void LaunchAllAccountsThread(HWND hwnd, const std::vector<std::wstring>& accountList) {
+    for (const auto& account : accountList) {
+        if (StartAccount(account, nullptr)) {
+            // Sleep for 3 seconds between account launches
+            Sleep(3000);
+        }
+        
+        // Check if we should stop the thread
+        if (!startAllAccountsRunning.load()) {
+            break;
+        }
+    }
+    
+    startAllAccountsRunning = false;
+    
+    // Update the button text on the main UI thread
+    if (hwnd && IsWindow(hwnd)) {
+        HWND startAllButton = GetDlgItem(hwnd, ID_START_ALL_ACCOUNTS);
+        if (startAllButton) {
+            SendMessageW(startAllButton, WM_SETTEXT, 0, (LPARAM)L"Start All Accounts");
+        }
+    }
+}
+
+void StartAllAccounts(HWND hwnd) {
+    if (startAllAccountsRunning.load())
+        return;
+    
+    // Thread-safe access to sols vector
+    std::vector<std::wstring> accountsToLaunch;
+    {
+        std::lock_guard<std::mutex> lock(accountsMutex);
+        accountsToLaunch = sols;
+    }
+    
+    if (!accountsToLaunch.empty()) {
+        startAllAccountsRunning = true;
+        if (startAllAccountsThread.joinable()) {
+            startAllAccountsThread.join();
+        }
+        startAllAccountsThread = std::thread(LaunchAllAccountsThread, hwnd, accountsToLaunch);
+        startAllAccountsThread.detach();
+    }
+    else {
+        MessageBoxW(hwnd, L"No accounts found to start", L"Notice", MB_ICONINFORMATION);
+    }
+}
+
+void StopAllAccounts() {
+    startAllAccountsRunning = false;
+    if (startAllAccountsThread.joinable()) {
+        startAllAccountsThread.join();
+    }
+}
+
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     static HWND hList = nullptr;
     static HWND hLabel = nullptr;
@@ -71,11 +156,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     static HWND hEditMain = nullptr;
     static HWND hBtnAuto = nullptr;
     static HWND hBtnGearDetect = nullptr;  // Added for gear detection button
+    static HWND hBtnStartAll = nullptr;    // Added for start all accounts button
 
     switch (msg) {
     case WM_CREATE: {
         accountDir = GetAccountDir();
-        sols = GetSolFiles();
+        
+        {
+            std::lock_guard<std::mutex> lock(accountsMutex);
+            sols = GetSolFiles();
+        }
 
         // ListBox
         hList = CreateWindowW(
@@ -84,13 +174,23 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             10, 10, 200, 200, hwnd, (HMENU)ID_LISTBOX,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr
         );
-        for (auto& f : sols)
-            SendMessageW(hList, LB_ADDSTRING, 0, (LPARAM)f.c_str());
+        
+        {
+            std::lock_guard<std::mutex> lock(accountsMutex);
+            for (auto& f : sols)
+                SendMessageW(hList, LB_ADDSTRING, 0, (LPARAM)f.c_str());
+        }
 
         // Buttons
         CreateWindowW(L"BUTTON", L"Start Selected",
             WS_CHILD | WS_VISIBLE, 220, 10, 120, 30,
             hwnd, (HMENU)ID_START_SELECTED,
+            ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
+            
+        // Add Start All Accounts button
+        hBtnStartAll = CreateWindowW(L"BUTTON", L"Start All Accounts",
+            WS_CHILD | WS_VISIBLE, 350, 10, 150, 30,
+            hwnd, (HMENU)ID_START_ALL_ACCOUNTS,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
 
         CreateWindowW(L"BUTTON", L"Spawn",
@@ -112,7 +212,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             WS_CHILD | WS_VISIBLE, 220, 170, 120, 30,
             hwnd, (HMENU)ID_AUTOMATE,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
-
+            
         // Add Gear Detection button
         hBtnGearDetect = CreateWindowW(L"BUTTON", L"Auto Repair: OFF",
             WS_CHILD | WS_VISIBLE, 220, 210, 120, 30,
@@ -133,9 +233,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             WS_CHILD | WS_VISIBLE, 10, 265, 200, 20,
             hwnd, (HMENU)ID_LABEL,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
-
+            
         // Add Equipment Status Label
-        hEquipLabel = CreateWindowW(L"STATIC",
+        hEquipLabel = CreateWindowW(L"STATIC", 
             L"Equipment Status:\nEquip1[875,1023]: --\nEquip2[929,1021]: --\nEquip3[993,1025]: --",
             WS_CHILD | WS_VISIBLE, 10, 290, 400, 90,
             hwnd, (HMENU)ID_EQUIP_STATUS_LABEL,
@@ -155,29 +255,24 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             if (idx != LB_ERR) {
                 wchar_t buf[MAX_PATH]{};
                 SendMessageW(hList, LB_GETTEXT, idx, (LPARAM)buf);
-                if (CopySolFile(accountDir, buf)) {
-                    std::wstring gamePath = L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Mitos.is OG\\MitosisOG.exe";
-                    if (GetFileAttributesW(gamePath.c_str()) != INVALID_FILE_ATTRIBUTES) {
-                        if (!LaunchMitosis(gamePath, pid)) {
-                            MessageBoxW(hwnd, L"Launch failed - Make sure the game path is correct", L"Error", MB_ICONERROR);
-                        }
-                        else {
-                            WaitAndRenameWindows(pid, buf);
-                        }
-                    }
-                    else {
-                        MessageBoxW(hwnd, L"Could not find MitosisOG.exe at the specified path. Please check if the path is correct.", L"File Not Found", MB_ICONERROR);
-                    }
-                }
-                else {
-                    MessageBoxW(hwnd, L"Failed to copy account file", L"Error", MB_ICONERROR);
-                }
+                StartAccount(buf, hwnd);
             }
             else {
                 MessageBoxW(hwnd, L"Please select an account first", L"Notice", MB_ICONINFORMATION);
             }
             break;
         }
+        
+        case ID_START_ALL_ACCOUNTS:
+            if (!startAllAccountsRunning.load()) {
+                StartAllAccounts(hwnd);
+                SetWindowTextW(hBtnStartAll, L"Starting... (Wait)");
+            }
+            else {
+                StopAllAccounts();
+                SetWindowTextW(hBtnStartAll, L"Start All Accounts");
+            }
+            break;
 
         case ID_SPAWN:
             ::DoSpawn(hwnd);
@@ -203,54 +298,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 SetWindowTextW(hBtnAuto, L"Automation: OFF");
             }
             break;
-
-            // Handle Gear Detection button
+            
+        // Handle Gear Detection button
         case ID_GEAR_DETECTION:
             if (!IsGearDetectionRunning()) {
-                // Get the main window or active game window
-                HWND gameWindow = nullptr;
-                wchar_t buf[256] = { 0 };
-                GetWindowTextW(hEditMain, buf, 256);
-                if (buf[0]) { // If a main window is specified
-                    gameWindow = FindWindowW(NULL, buf);
-                }
-                else {
-                    // Try to get the first MitosisOG window
-                    auto pids = GetAllPids();
-                    if (!pids.empty()) {
-                        auto windows = GetWindowsForPid(pids[0]);
-                        if (!windows.empty()) {
-                            gameWindow = windows[0];
-                        }
-                    }
-                }
-
-                if (gameWindow) {
-                    // Test pixel color directly
-                    GearRepairCoords coords = GetDefaultGearRepairCoords();
-                    COLORREF color1 = GetDebugPixelColor(gameWindow, coords.equipment1X, coords.equipment1Y);
-                    COLORREF color2 = GetDebugPixelColor(gameWindow, coords.equipment2X, coords.equipment2Y);
-                    COLORREF color3 = GetDebugPixelColor(gameWindow, coords.equipment3X, coords.equipment3Y);
-
-                    wchar_t msg[256];
-                    swprintf_s(msg, L"Current colors at detection points:\n"
-                        L"Equip1: RGB(%d,%d,%d)\n"
-                        L"Equip2: RGB(%d,%d,%d)\n"
-                        L"Equip3: RGB(%d,%d,%d)\n"
-                        L"Looking for dark gray (RGB 10-37)\n"
-                        L"Starting auto repair...",
-                        GetRValue(color1), GetGValue(color1), GetBValue(color1),
-                        GetRValue(color2), GetGValue(color2), GetBValue(color2),
-                        GetRValue(color3), GetGValue(color3), GetBValue(color3));
-
-                    MessageBoxW(hwnd, msg, L"Auto Repair Starting", MB_OK);
-
-                    StartGearDetection(gameWindow);
-                    SetWindowTextW(hBtnGearDetect, L"Auto Repair: ON");
-                }
-                else {
-                    MessageBoxW(hwnd, L"No game window found to detect gear", L"Notice", MB_ICONINFORMATION);
-                }
+                // Just start detection on all windows
+                StartGearDetection(hwnd);
+                SetWindowTextW(hBtnGearDetect, L"Auto Repair: ON");
             }
             else {
                 StopGearDetection();
@@ -279,14 +333,20 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     wcscpy_s(tmp, L"Dot: --,--");
                 SetWindowTextW(hLabel, tmp);
             }
+            
+            // If gear detection is not already running, don't do any repair
+            // This is different from the original code which checked for gear repair
+            // even when auto repair wasn't on
         }
         break;
     }
 
     case WM_DESTROY:
         automationRunning = false;
+        startAllAccountsRunning = false;
         StopAutomation();
         StopGearDetection();
+        StopAllAccounts();
         KillTimer(hwnd, IDT_POLL_TIMER);
         PostQuitMessage(0);
         return 0;
@@ -307,7 +367,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR pCmdLine, int nCmdShow
     HWND hwnd = CreateWindowExW(
         0, wc.lpszClassName, L"MitosisOG Patcher",
         WS_OVERLAPPEDWINDOW & ~WS_SIZEBOX,
-        CW_USEDEFAULT, CW_USEDEFAULT, 420, 400,
+        CW_USEDEFAULT, CW_USEDEFAULT, 520, 400,
         nullptr, nullptr, hInstance, nullptr
     );
     ShowWindow(hwnd, nCmdShow);

@@ -1,6 +1,8 @@
 ﻿#pragma once
 #include <windows.h>
 #include <vector>
+#include <unordered_map>
+#include <array>
 
 // Coordinates for gear repair (can be adjusted as needed)
 struct GearRepairCoords {
@@ -31,8 +33,11 @@ bool DetectBrokenGear(HWND hwnd, const GearRepairCoords& coords, bool& equip1Bro
 // Initialize default gear repair coordinates based on standard resolution
 GearRepairCoords GetDefaultGearRepairCoords();
 
+// Check and repair gear on all instances
+void DoRepairAllGear(HWND mainWindow);
+
 // Start the automatic gear repair detection process
-void StartGearDetection(HWND hwnd);
+void StartGearDetection(HWND mainWindow);
 
 // Stop the automatic gear repair detection process
 void StopGearDetection();
