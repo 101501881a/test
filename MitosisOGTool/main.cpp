@@ -14,6 +14,7 @@
 #include "FollowerSync.h"     // void SyncFollowersWithMain(HWND hEditMain, HWND hwnd);
 #include "Automation.h"       // StartAutomation, StopAutomation
 #include "MinimapScanner.h"   // POINT FindWhiteDotInMinimap(HWND hwnd);
+#include "GearRepair.h"       // Added gear repair module
 
 enum ControlIDs {
     ID_LISTBOX = 1000,
@@ -22,7 +23,9 @@ enum ControlIDs {
     ID_FIND_DOT,
     ID_SYNC_FOLLOWER,
     ID_AUTOMATE,
+    ID_GEAR_DETECTION,        // Added for gear detection
     ID_LABEL,
+    ID_EQUIP_STATUS_LABEL = 1007, // Specific ID used in GearRepair.cpp
     ID_EDIT_MAINTITLE,
     IDT_POLL_TIMER
 };
@@ -64,8 +67,10 @@ static std::vector<HWND> GetWindowsForPid(DWORD pid) {
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     static HWND hList = nullptr;
     static HWND hLabel = nullptr;
+    static HWND hEquipLabel = nullptr;  // Added for equipment status
     static HWND hEditMain = nullptr;
     static HWND hBtnAuto = nullptr;
+    static HWND hBtnGearDetect = nullptr;  // Added for gear detection button
 
     switch (msg) {
     case WM_CREATE: {
@@ -108,6 +113,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             hwnd, (HMENU)ID_AUTOMATE,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
 
+        // Add Gear Detection button
+        hBtnGearDetect = CreateWindowW(L"BUTTON", L"Auto Repair: OFF",
+            WS_CHILD | WS_VISIBLE, 220, 210, 120, 30,
+            hwnd, (HMENU)ID_GEAR_DETECTION,
+            ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
+
         CreateWindowW(L"STATIC", L"Main Window Title:",
             WS_CHILD | WS_VISIBLE, 10, 215, 120, 20,
             hwnd, nullptr,
@@ -121,6 +132,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         hLabel = CreateWindowW(L"STATIC", L"Dot: --,--",
             WS_CHILD | WS_VISIBLE, 10, 265, 200, 20,
             hwnd, (HMENU)ID_LABEL,
+            ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
+
+        // Add Equipment Status Label
+        hEquipLabel = CreateWindowW(L"STATIC",
+            L"Equipment Status:\nEquip1[875,1023]: --\nEquip2[929,1021]: --\nEquip3[993,1025]: --",
+            WS_CHILD | WS_VISIBLE, 10, 290, 400, 90,
+            hwnd, (HMENU)ID_EQUIP_STATUS_LABEL,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
 
         SetTimer(hwnd, IDT_POLL_TIMER, 250, nullptr);
@@ -138,10 +156,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 wchar_t buf[MAX_PATH]{};
                 SendMessageW(hList, LB_GETTEXT, idx, (LPARAM)buf);
                 if (CopySolFile(accountDir, buf)) {
-                    // Use the exact path provided
                     std::wstring gamePath = L"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Mitos.is OG\\MitosisOG.exe";
-
-                    // Check if the file exists
                     if (GetFileAttributesW(gamePath.c_str()) != INVALID_FILE_ATTRIBUTES) {
                         if (!LaunchMitosis(gamePath, pid)) {
                             MessageBoxW(hwnd, L"Launch failed - Make sure the game path is correct", L"Error", MB_ICONERROR);
@@ -151,7 +166,6 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                         }
                     }
                     else {
-                        // File doesn't exist at the specified path
                         MessageBoxW(hwnd, L"Could not find MitosisOG.exe at the specified path. Please check if the path is correct.", L"File Not Found", MB_ICONERROR);
                     }
                 }
@@ -166,7 +180,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         }
 
         case ID_SPAWN:
-            ::DoSpawn(hwnd);   // pass hwnd or main-handle as needed
+            ::DoSpawn(hwnd);
             break;
 
         case ID_FIND_DOT:
@@ -189,13 +203,67 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 SetWindowTextW(hBtnAuto, L"Automation: OFF");
             }
             break;
+
+            // Handle Gear Detection button
+        case ID_GEAR_DETECTION:
+            if (!IsGearDetectionRunning()) {
+                // Get the main window or active game window
+                HWND gameWindow = nullptr;
+                wchar_t buf[256] = { 0 };
+                GetWindowTextW(hEditMain, buf, 256);
+                if (buf[0]) { // If a main window is specified
+                    gameWindow = FindWindowW(NULL, buf);
+                }
+                else {
+                    // Try to get the first MitosisOG window
+                    auto pids = GetAllPids();
+                    if (!pids.empty()) {
+                        auto windows = GetWindowsForPid(pids[0]);
+                        if (!windows.empty()) {
+                            gameWindow = windows[0];
+                        }
+                    }
+                }
+
+                if (gameWindow) {
+                    // Test pixel color directly
+                    GearRepairCoords coords = GetDefaultGearRepairCoords();
+                    COLORREF color1 = GetDebugPixelColor(gameWindow, coords.equipment1X, coords.equipment1Y);
+                    COLORREF color2 = GetDebugPixelColor(gameWindow, coords.equipment2X, coords.equipment2Y);
+                    COLORREF color3 = GetDebugPixelColor(gameWindow, coords.equipment3X, coords.equipment3Y);
+
+                    wchar_t msg[256];
+                    swprintf_s(msg, L"Current colors at detection points:\n"
+                        L"Equip1: RGB(%d,%d,%d)\n"
+                        L"Equip2: RGB(%d,%d,%d)\n"
+                        L"Equip3: RGB(%d,%d,%d)\n"
+                        L"Looking for dark gray (RGB 10-37)\n"
+                        L"Starting auto repair...",
+                        GetRValue(color1), GetGValue(color1), GetBValue(color1),
+                        GetRValue(color2), GetGValue(color2), GetBValue(color2),
+                        GetRValue(color3), GetGValue(color3), GetBValue(color3));
+
+                    MessageBoxW(hwnd, msg, L"Auto Repair Starting", MB_OK);
+
+                    StartGearDetection(gameWindow);
+                    SetWindowTextW(hBtnGearDetect, L"Auto Repair: ON");
+                }
+                else {
+                    MessageBoxW(hwnd, L"No game window found to detect gear", L"Notice", MB_ICONINFORMATION);
+                }
+            }
+            else {
+                StopGearDetection();
+                SetWindowTextW(hBtnGearDetect, L"Auto Repair: OFF");
+            }
+            break;
         }
         break;
     }
 
     case WM_TIMER: {
         if (wParam == IDT_POLL_TIMER) {
-            POINT found{ -1, -1 };            // <-- declare outside loops
+            POINT found{ -1, -1 };
             for (auto pid : GetAllPids()) {
                 for (auto w : GetWindowsForPid(pid)) {
                     found = FindWhiteDotInMinimap(w);
@@ -218,6 +286,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_DESTROY:
         automationRunning = false;
         StopAutomation();
+        StopGearDetection();
         KillTimer(hwnd, IDT_POLL_TIMER);
         PostQuitMessage(0);
         return 0;
@@ -226,7 +295,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
+int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR pCmdLine, int nCmdShow) {
     WNDCLASSEXW wc{ sizeof(wc) };
     wc.lpfnWndProc = WndProc;
     wc.hInstance = hInstance;
@@ -238,7 +307,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     HWND hwnd = CreateWindowExW(
         0, wc.lpszClassName, L"MitosisOG Patcher",
         WS_OVERLAPPEDWINDOW & ~WS_SIZEBOX,
-        CW_USEDEFAULT, CW_USEDEFAULT, 420, 340,
+        CW_USEDEFAULT, CW_USEDEFAULT, 420, 400,
         nullptr, nullptr, hInstance, nullptr
     );
     ShowWindow(hwnd, nCmdShow);

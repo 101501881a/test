@@ -24,6 +24,7 @@
     <ClCompile Include="CommonHelpers.cpp" />
     <ClCompile Include="FollowerSync.cpp" />
     <ClCompile Include="FollowerSync.h" />
+    <ClCompile Include="GearRepair.cpp" />
     <ClCompile Include="Launcher.cpp" />
     <ClCompile Include="MinimapScanner.cpp" />
     <ClCompile Include="Patcher.cpp" />
@@ -33,6 +34,7 @@
     <ClInclude Include="AccountManager.h" />
     <ClInclude Include="Automation.h" />
     <ClInclude Include="CommonHelpers.h" />
+    <ClInclude Include="GearRepair.h" />
     <ClInclude Include="Launcher.h" />
     <ClInclude Include="MinimapScanner.h" />
     <ClInclude Include="Patcher.h" />

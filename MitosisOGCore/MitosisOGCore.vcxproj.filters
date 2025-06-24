@@ -42,6 +42,9 @@
     <ClCompile Include="Automation.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="GearRepair.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Launcher.h">
@@ -63,6 +66,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Automation.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="GearRepair.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>
