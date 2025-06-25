@@ -10,6 +10,8 @@
 #include <unordered_set>
 #include <mutex>
 #include <vector>
+#include <memory>
+#include "WorkerPool.h"
 
 // Global variables for the detection thread
 static std::thread mainDetectionThread;
@@ -17,8 +19,7 @@ static std::atomic<bool> detectionRunning{ false };
 static std::atomic<bool> stopDetectionRequested{ false };
 static HWND mainStatusWindow = nullptr;  // To update status label
 static std::mutex statusMutex;  // For thread-safe status updates
-static std::vector<std::thread> repairThreads;
-static std::mutex repairThreadsMutex;
+static std::unique_ptr<WorkerPool> repairPool;
 
 // Memory patching offsets - same as used in Spawning.cpp
 static constexpr uintptr_t OFFX = 0x1866F10;  // Memory offset for X coordinate
@@ -83,7 +84,7 @@ static bool IsBrokenGear(COLORREF color) {
 
     // Check if it's a dark gray color (all channels have similar values)
     // Allow range between 0,0,0 and 44,44,44 with specific inclusion for 2C,2C,2C
-    const int MAX_TOLERANCE = 3; // Max difference between RGB channels
+    const int MAX_TOLERANCE = 5; // Max difference between RGB channels
 
     bool isSimilarChannels = (abs(r - g) <= MAX_TOLERANCE &&
         abs(r - b) <= MAX_TOLERANCE &&
@@ -98,27 +99,45 @@ static bool IsBrokenGear(COLORREF color) {
     return (isSimilarChannels && isInGrayRange) || is2C;
 }
 
-GearRepairCoords GetDefaultGearRepairCoords() {
-    GearRepairCoords coords;
+GearRepairCoords GetDefaultGearRepairCoords(HWND hwnd) {
+    GearRepairCoords coords{ };
 
-    coords.screenWidth = 1080;
-    coords.screenHeight = 1920;
+    // Base resolution used when coordinates were captured
+    constexpr double BASE_WIDTH = 1920.0;
+    constexpr double BASE_HEIGHT = 1080.0;
 
-    // Exact coordinates provided by user for equipment detection
-    coords.equipment1X = 875;
-    coords.equipment1Y = 1023;
-    coords.equipment2X = 929;
-    coords.equipment2Y = 1021;
-    coords.equipment3X = 993;
-    coords.equipment3Y = 1025;
+    // Determine the current client size of the window
+    RECT rc{ 0 };
+    if (hwnd && IsWindow(hwnd)) {
+        GetClientRect(hwnd, &rc);
+    }
+    coords.screenWidth = rc.right - rc.left;
+    coords.screenHeight = rc.bottom - rc.top;
 
-    // Repair sequence coordinates provided by user
-    coords.repairButtonX = 1721;
-    coords.repairButtonY = 46;
-    coords.closeNotifX = 812;
-    coords.closeNotifY = 213;
-    coords.backButtonX = 137;
-    coords.backButtonY = 34;
+    // Fallback to base resolution if window size is not available
+    if (coords.screenWidth == 0 || coords.screenHeight == 0) {
+        coords.screenWidth = static_cast<int>(BASE_WIDTH);
+        coords.screenHeight = static_cast<int>(BASE_HEIGHT);
+    }
+
+    double scaleX = coords.screenWidth / BASE_WIDTH;
+    double scaleY = coords.screenHeight / BASE_HEIGHT;
+
+    // Equipment detection coordinates
+    coords.equipment1X = static_cast<int>(875 * scaleX);
+    coords.equipment1Y = static_cast<int>(1023 * scaleY);
+    coords.equipment2X = static_cast<int>(929 * scaleX);
+    coords.equipment2Y = static_cast<int>(1021 * scaleY);
+    coords.equipment3X = static_cast<int>(993 * scaleX);
+    coords.equipment3Y = static_cast<int>(1025 * scaleY);
+
+    // Repair sequence coordinates
+    coords.repairButtonX = static_cast<int>(1721 * scaleX);
+    coords.repairButtonY = static_cast<int>(46 * scaleY);
+    coords.closeNotifX = static_cast<int>(812 * scaleX);
+    coords.closeNotifY = static_cast<int>(213 * scaleY);
+    coords.backButtonX = static_cast<int>(137 * scaleX);
+    coords.backButtonY = static_cast<int>(34 * scaleY);
 
     return coords;
 }
@@ -263,7 +282,8 @@ void UpdateStatusLabel(HWND statusWindow, HWND gameWindow, const GearRepairCoord
 void RepairGearThread(HWND gameWindow, HWND mainWindow) {
     if (!gameWindow || !IsWindow(gameWindow)) return;
 
-    GearRepairCoords coords = GetDefaultGearRepairCoords();
+    // Scale default coordinates based on this window's size
+    GearRepairCoords coords = GetDefaultGearRepairCoords(gameWindow);
 
     // Check if this window should be ignored
     {
@@ -342,17 +362,7 @@ void DoRepairAllGear(HWND mainWindow) {
     }
     prevToggleKeyDown = isToggleDown;
 
-    // Clear any old repair threads
-    {
-        std::lock_guard<std::mutex> lock(repairThreadsMutex);
-        for (auto& thread : repairThreads) {
-            if (thread.joinable()) {
-                thread.join();
-            }
-        }
-        repairThreads.clear();
-    }
-
+  
     // Process all open game instances with individual threads
     for (auto pid : GetAllPids()) {
         for (auto hwnd : GetWindowsForPid(pid)) {
@@ -362,9 +372,9 @@ void DoRepairAllGear(HWND mainWindow) {
             }
             if (!ShouldSpawn(hwnd))
                 continue;
-            // Launch a separate thread for each window
-            std::lock_guard<std::mutex> lock(repairThreadsMutex);
-            repairThreads.push_back(std::thread(RepairGearThread, hwnd, mainWindow));
+            if (repairPool)
+                repairPool->Enqueue([hwnd, mainWindow] { RepairGearThread(hwnd, mainWindow); });
+          
         }
     }
 }
@@ -387,6 +397,7 @@ void StartGearDetection(HWND mainWindow) {
     mainStatusWindow = mainWindow;
     stopDetectionRequested = false;
     detectionRunning = true;
+    repairPool = std::make_unique<WorkerPool>(4);
     mainDetectionThread = std::thread(GearDetectionThread, mainWindow);
  
 }
@@ -403,16 +414,12 @@ void StopGearDetection() {
     }
     detectionRunning = false;
 
-    // Join all repair threads
-    std::lock_guard<std::mutex> lock(repairThreadsMutex);
-    for (auto& thread : repairThreads) {
-        if (thread.joinable()) {
-            thread.join();
-        }
+    if (repairPool) {
+        repairPool->Stop();
+        repairPool.reset();
     }
-    repairThreads.clear();
 }
 
-bool IsGearDetectionRunning() {
-    return detectionRunning.load();
-}
+    bool IsGearDetectionRunning() {
+        return detectionRunning.load();
+    }

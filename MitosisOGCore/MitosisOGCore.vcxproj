@@ -29,6 +29,7 @@
     <ClCompile Include="MinimapScanner.cpp" />
     <ClCompile Include="Patcher.cpp" />
     <ClCompile Include="Spawning.cpp" />
+    <ClCompile Include="WorkerPool.cpp.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AccountManager.h" />
@@ -39,6 +40,7 @@
     <ClInclude Include="MinimapScanner.h" />
     <ClInclude Include="Patcher.h" />
     <ClInclude Include="Spawning.h" />
+    <ClInclude Include="WorkerPool.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>

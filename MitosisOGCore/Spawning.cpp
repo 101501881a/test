@@ -6,6 +6,8 @@
 #include <windows.h>
 #include <thread>
 #include <unordered_set>
+#include <mutex>
+#include <atomic>
 
 static constexpr int        SX = 960;
 static constexpr int        SY = 540;
@@ -20,27 +22,35 @@ static const std::vector<BYTE> ORIGY = { 0x44, 0x89, 0x3D, 0x2C, 0x60, 0x75, 0x0
 
 /// Tracks windows that should be ignored by DoSpawn.
 static std::unordered_set<HWND> g_ignoredWindows;
+/// Synchronizes access to g_ignoredWindows and g_prevToggleKeyDown.
+static std::mutex               g_spawnMutex;
 /// Tracks the previous state of the backtick key so we only toggle on the edge.
-static bool                     g_prevToggleKeyDown = false;
+static std::atomic<bool>        g_prevToggleKeyDown{ false };
 
 void DoSpawn(HWND mainWindow) {
     // 1) On backtick press, toggle the active window in/out of the ignore set
     bool isToggleDown = (GetAsyncKeyState(VK_OEM_3) & 0x8000) != 0;
-    if (isToggleDown && !g_prevToggleKeyDown) {
+    bool wasDown = g_prevToggleKeyDown.exchange(isToggleDown);
+    if (isToggleDown && !wasDown) {
         HWND fg = GetForegroundWindow();
         if (fg && fg != mainWindow) {
+            std::lock_guard<std::mutex> lock(g_spawnMutex);
             // if already ignored, remove; otherwise add
             if (!g_ignoredWindows.erase(fg))
                 g_ignoredWindows.insert(fg);
         }
     }
-    g_prevToggleKeyDown = isToggleDown;
 
     // 2) Iterate all windows and perform spawn if not main, not ignored, and ShouldSpawn
     for (auto pid : GetAllPids()) {
         for (auto w : GetWindowsForPid(pid)) {
-            if (w == mainWindow || g_ignoredWindows.count(w))
+            if (w == mainWindow)
                 continue;
+            {
+                std::lock_guard<std::mutex> lock(g_spawnMutex);
+                if (g_ignoredWindows.count(w))
+                    continue;
+            }
             if (!ShouldSpawn(w))
                 continue;
 
