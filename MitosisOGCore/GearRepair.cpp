@@ -29,6 +29,9 @@ static constexpr size_t SIZE_Y = 7;           // Size of Y coordinate instructio
 static const std::vector<BYTE> ORIGX = { 0x89, 0x1D, 0x2F, 0x60, 0x75, 0x01 };  // Original X instruction bytes
 static const std::vector<BYTE> ORIGY = { 0x44, 0x89, 0x3D, 0x2C, 0x60, 0x75, 0x01 };  // Original Y instruction bytes
 
+// Radius for pixel sampling when detecting broken gear
+static constexpr int PIXEL_RADIUS = 10;
+
 // Store which windows we've just repaired to avoid continuous repair
 static std::unordered_map<HWND, std::array<bool, 3>> justRepairedMap;
 static std::mutex justRepairedMapMutex;
@@ -45,6 +48,30 @@ COLORREF GetDebugPixelColor(HWND hwnd, int x, int y) {
     COLORREF color = GetPixel(hdc, x, y);
     ReleaseDC(hwnd, hdc);
     return color;
+}
+
+// Get the average color of a square region around(x, y)
+COLORREF GetAveragePixelColor(HWND hwnd, int x, int y, int radius) {
+    HDC hdc = GetDC(hwnd);
+    if (!hdc) return RGB(0, 0, 0);
+
+    long rSum = 0, gSum = 0, bSum = 0;
+    int count = 0;
+    for (int dy = -radius; dy <= radius; ++dy) {
+        for (int dx = -radius; dx <= radius; ++dx) {
+            COLORREF c = GetPixel(hdc, x + dx, y + dy);
+            rSum += GetRValue(c);
+            gSum += GetGValue(c);
+            bSum += GetBValue(c);
+            ++count;
+        }
+    }
+
+    ReleaseDC(hwnd, hdc);
+    if (count == 0) return RGB(0, 0, 0);
+    return RGB(static_cast<BYTE>(rSum / count),
+        static_cast<BYTE>(gSum / count),
+        static_cast<BYTE>(bSum / count));
 }
 
 // For checking if the color indicates broken gear (dark gray color)
@@ -101,10 +128,10 @@ bool DetectBrokenGear(HWND hwnd, const GearRepairCoords& coords, bool& equip1Bro
         return false;
     }
 
-    // Get pixel colors at the equipment locations
-    COLORREF equip1Color = GetDebugPixelColor(hwnd, coords.equipment1X, coords.equipment1Y);
-    COLORREF equip2Color = GetDebugPixelColor(hwnd, coords.equipment2X, coords.equipment2Y);
-    COLORREF equip3Color = GetDebugPixelColor(hwnd, coords.equipment3X, coords.equipment3Y);
+    // Get average pixel colors around the equipment locations
+    COLORREF equip1Color = GetAveragePixelColor(hwnd, coords.equipment1X, coords.equipment1Y, PIXEL_RADIUS);
+    COLORREF equip2Color = GetAveragePixelColor(hwnd, coords.equipment2X, coords.equipment2Y, PIXEL_RADIUS);
+    COLORREF equip3Color = GetAveragePixelColor(hwnd, coords.equipment3X, coords.equipment3Y, PIXEL_RADIUS);
 
     // Check if colors indicate broken gear (dark gray)
     equip1Broken = IsBrokenGear(equip1Color);
@@ -249,9 +276,9 @@ void RepairGearThread(HWND gameWindow, HWND mainWindow) {
     bool equip3Broken = false;
 
     // Get the pixel colors for debugging
-    COLORREF equip1Color = GetDebugPixelColor(gameWindow, coords.equipment1X, coords.equipment1Y);
-    COLORREF equip2Color = GetDebugPixelColor(gameWindow, coords.equipment2X, coords.equipment2Y);
-    COLORREF equip3Color = GetDebugPixelColor(gameWindow, coords.equipment3X, coords.equipment3Y);
+    COLORREF equip1Color = GetAveragePixelColor(gameWindow, coords.equipment1X, coords.equipment1Y, PIXEL_RADIUS);
+    COLORREF equip2Color = GetAveragePixelColor(gameWindow, coords.equipment2X, coords.equipment2Y, PIXEL_RADIUS);
+    COLORREF equip3Color = GetAveragePixelColor(gameWindow, coords.equipment3X, coords.equipment3Y, PIXEL_RADIUS);
 
     // Detect if equipment is broken
     DetectBrokenGear(gameWindow, coords, equip1Broken, equip2Broken, equip3Broken);
@@ -359,7 +386,7 @@ void StartGearDetection(HWND mainWindow) {
     stopDetectionRequested = false;
     detectionRunning = true;
     mainDetectionThread = std::thread(GearDetectionThread, mainWindow);
-    mainDetectionThread.detach();
+ 
 }
 
 void StopGearDetection() {
@@ -369,9 +396,10 @@ void StopGearDetection() {
     stopDetectionRequested = true;
 
     // Wait a bit for the thread to terminate
-    for (int i = 0; i < 20 && detectionRunning.load(); i++) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    if (mainDetectionThread.joinable()) {
+        mainDetectionThread.join();
     }
+    detectionRunning = false;
 
     // Join all repair threads
     std::lock_guard<std::mutex> lock(repairThreadsMutex);

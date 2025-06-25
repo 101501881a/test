@@ -22,7 +22,7 @@ static std::unordered_set<HWND> g_ignoredWindows;
 // Previous state of the backtick key
 static bool                     g_prevToggleKeyDown = false;
 
-void SyncFollowersWithMain(HWND hwndEdit, HWND /*hwnd*/) {
+void SyncFollowers(HWND hwndEdit, HWND /*hwnd*/, SyncTarget target) {
     // 1) Toggle ignore on backtick press
     bool isToggleDown = (GetAsyncKeyState(VK_OEM_3) & 0x8000) != 0;
     if (isToggleDown && !g_prevToggleKeyDown) {
@@ -34,37 +34,49 @@ void SyncFollowersWithMain(HWND hwndEdit, HWND /*hwnd*/) {
     }
     g_prevToggleKeyDown = isToggleDown;
 
-    // 2) Find main window and its minimap dot
+    // 2) Determine target point
     wchar_t mainTitle[256] = {};
     GetWindowTextW(hwndEdit, mainTitle, _countof(mainTitle) - 1);
 
     HWND mainW = nullptr;
-    POINT mainDot = { -1, -1 };
-    for (auto pid : GetAllPids()) {
-        for (auto w : GetWindowsForPid(pid)) {
-            wchar_t t[256] = {};
-            GetWindowTextW(w, t, _countof(t) - 1);
-            if (wcsstr(t, mainTitle)) {
-                mainW = w;
-                mainDot = FindWhiteDotInMinimap(w);
-                break;
+    POINT targetDot = { -1, -1 };
+    if (target == SyncTarget::MAIN) {
+        for (auto pid : GetAllPids()) {
+            for (auto w : GetWindowsForPid(pid)) {
+                wchar_t t[256] = {};
+                GetWindowTextW(w, t, _countof(t) - 1);
+                if (wcsstr(t, mainTitle)) {
+                    mainW = w;
+                    targetDot = FindWhiteDotInMinimap(w);
+                    break;
+                }
             }
+            if (mainW) break;
         }
-        if (mainW) break;
+        if (!mainW || targetDot.x < 0) return;
     }
-    if (!mainW || mainDot.x < 0) return;
+    else {
+        switch (target) {
+        case SyncTarget::MIDDLE:        targetDot = { 90, 130 }; break;
+        case SyncTarget::TOP_RIGHT:     targetDot = { 60, 200 }; break;
+        case SyncTarget::TOP_LEFT:      targetDot = { 15, 60 }; break;
+        case SyncTarget::BOTTOM_LEFT:   targetDot = { 155, 60 }; break;
+        case SyncTarget::BOTTOM_RIGHT:  targetDot = { 155, 200 }; break;
+        default: break;
+        }
+    }
 
     // 3) Sync followers, skipping ignored windows
     for (auto pid : GetAllPids()) {
         for (auto w : GetWindowsForPid(pid)) {
-            if (w == mainW || g_ignoredWindows.count(w))
+            if ((target == SyncTarget::MAIN && w == mainW) || g_ignoredWindows.count(w))
                 continue;
 
             POINT fdot = FindWhiteDotInMinimap(w);
             if (fdot.x < 0) continue;
 
-            int dx = mainDot.x - fdot.x;
-            int dy = mainDot.y - fdot.y;
+            int dx = targetDot.x - fdot.x;
+            int dy = targetDot.y - fdot.y;
             double dist = std::sqrt(double(dx * dx + dy * dy));
             if (dist < 1.0) continue;
 
@@ -72,7 +84,7 @@ void SyncFollowersWithMain(HWND hwndEdit, HWND /*hwnd*/) {
             constexpr double MAX_DIST = 500.0;
             double factor = (dist > MAX_DIST ? MAX_DIST / dist : 1.0);
 
-            // Center of 1920×1080 screen
+            // Center of 19201080 screen
             int cx = int(960 + dx * factor);
             int cy = int(540 + dy * factor);
 

@@ -26,8 +26,8 @@ enum ControlIDs {
     ID_AUTOMATE,
     ID_GEAR_DETECTION,        // Added for gear detection
     ID_START_ALL_ACCOUNTS,    // Added for starting all accounts
+    ID_SYNC_MODE,
     ID_LABEL,
-    ID_EQUIP_STATUS_LABEL = 1007, // Specific ID used in GearRepair.cpp
     ID_EDIT_MAINTITLE,
     IDT_POLL_TIMER
 };
@@ -38,6 +38,18 @@ static std::atomic<bool>         automationRunning{ false };
 static std::atomic<bool>         startAllAccountsRunning{ false };
 static std::thread               startAllAccountsThread;
 static std::mutex                accountsMutex;
+
+// Handles for child controls
+static HWND hList = nullptr;
+static HWND hLabel = nullptr;
+static HWND hEquipLabel = nullptr;
+static HWND hEditMain = nullptr;
+static HWND hBtnAuto = nullptr;
+static HWND hBtnGearDetect = nullptr;
+static HWND hBtnStartAll = nullptr;
+static HWND hMainTitleLabel = nullptr;
+static HWND hComboMode = nullptr;
+static SyncTarget currentMode = SyncTarget::MAIN;
 
 static std::vector<DWORD> GetAllPids() {
     std::vector<DWORD> pids;
@@ -149,14 +161,53 @@ void StopAllAccounts() {
     }
 }
 
+// Helper used to reposition controls when the window size changes
+static void LayoutChildWindows(HWND hwnd, int cx, int cy) {
+    const int margin = 10;
+    const int spacing = 10;
+    const int leftWidth = 200;
+    const int buttonWidth = 120;
+    const int startAllWidth = 150;
+    const int buttonHeight = 30;
+    const int labelHeight = 20;
+    const int editHeight = 24;
+    const int equipHeight = 90;
+
+    int rightX = leftWidth + 2 * margin;
+
+    int bottomSectionHeight = labelHeight + spacing + editHeight + spacing + labelHeight + spacing + equipHeight + margin;
+    int listHeight = cy - bottomSectionHeight - margin;
+    if (listHeight < 50) listHeight = 50;
+
+    MoveWindow(hList, margin, margin, leftWidth, listHeight, TRUE);
+
+    int y = margin;
+    MoveWindow(GetDlgItem(hwnd, ID_START_SELECTED), rightX, y, buttonWidth, buttonHeight, TRUE);
+    MoveWindow(hBtnStartAll, rightX + buttonWidth + spacing, y, startAllWidth, buttonHeight, TRUE);
+
+    y += buttonHeight + spacing;
+    MoveWindow(GetDlgItem(hwnd, ID_SPAWN), rightX, y, buttonWidth, buttonHeight, TRUE);
+    y += buttonHeight + spacing;
+    MoveWindow(GetDlgItem(hwnd, ID_FIND_DOT), rightX, y, buttonWidth, buttonHeight, TRUE);
+    y += buttonHeight + spacing;
+    MoveWindow(GetDlgItem(hwnd, ID_SYNC_FOLLOWER), rightX, y, buttonWidth, buttonHeight, TRUE);
+    y += buttonHeight + spacing;
+    MoveWindow(hBtnAuto, rightX, y, buttonWidth, buttonHeight, TRUE);
+    y += buttonHeight + spacing;
+    MoveWindow(hBtnGearDetect, rightX, y, buttonWidth, buttonHeight, TRUE);
+
+    int bottomY = margin + listHeight + spacing;
+    MoveWindow(hMainTitleLabel, margin, bottomY, leftWidth, labelHeight, TRUE);
+    bottomY += labelHeight + spacing;
+    MoveWindow(hEditMain, margin, bottomY, leftWidth - 2 * margin, editHeight, TRUE);
+    bottomY += editHeight + spacing;
+    MoveWindow(hLabel, margin, bottomY, leftWidth, labelHeight, TRUE);
+    bottomY += labelHeight + spacing;
+    MoveWindow(hEquipLabel, margin, bottomY, cx - 2 * margin, equipHeight, TRUE);
+}
+
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    static HWND hList = nullptr;
-    static HWND hLabel = nullptr;
-    static HWND hEquipLabel = nullptr;  // Added for equipment status
-    static HWND hEditMain = nullptr;
-    static HWND hBtnAuto = nullptr;
-    static HWND hBtnGearDetect = nullptr;  // Added for gear detection button
-    static HWND hBtnStartAll = nullptr;    // Added for start all accounts button
+    
 
     switch (msg) {
     case WM_CREATE: {
@@ -171,7 +222,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         hList = CreateWindowW(
             L"LISTBOX", nullptr,
             WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | LBS_NOTIFY | LBS_HASSTRINGS,
-            10, 10, 200, 200, hwnd, (HMENU)ID_LISTBOX,
+            0, 0, 0, 0, hwnd, (HMENU)ID_LISTBOX,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr
         );
         
@@ -183,65 +234,78 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
         // Buttons
         CreateWindowW(L"BUTTON", L"Start Selected",
-            WS_CHILD | WS_VISIBLE, 220, 10, 120, 30,
+            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
             hwnd, (HMENU)ID_START_SELECTED,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
             
         // Add Start All Accounts button
         hBtnStartAll = CreateWindowW(L"BUTTON", L"Start All Accounts",
-            WS_CHILD | WS_VISIBLE, 350, 10, 150, 30,
+            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
             hwnd, (HMENU)ID_START_ALL_ACCOUNTS,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
 
         CreateWindowW(L"BUTTON", L"Spawn",
-            WS_CHILD | WS_VISIBLE, 220, 50, 120, 30,
+            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
             hwnd, (HMENU)ID_SPAWN,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
 
         CreateWindowW(L"BUTTON", L"Find Dot",
-            WS_CHILD | WS_VISIBLE, 220, 90, 120, 30,
+            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
             hwnd, (HMENU)ID_FIND_DOT,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
 
         CreateWindowW(L"BUTTON", L"Sync Follower",
-            WS_CHILD | WS_VISIBLE, 220, 130, 120, 30,
+            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
             hwnd, (HMENU)ID_SYNC_FOLLOWER,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
 
+        hComboMode = CreateWindowW(L"COMBOBOX", nullptr,
+            WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
+            350, 130, 150, 150,
+            hwnd, (HMENU)ID_SYNC_MODE,
+            ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
+        SendMessageW(hComboMode, CB_ADDSTRING, 0, (LPARAM)L"Follow Main");
+        SendMessageW(hComboMode, CB_ADDSTRING, 0, (LPARAM)L"Middle");
+        SendMessageW(hComboMode, CB_ADDSTRING, 0, (LPARAM)L"Top Right");
+        SendMessageW(hComboMode, CB_ADDSTRING, 0, (LPARAM)L"Top Left");
+        SendMessageW(hComboMode, CB_ADDSTRING, 0, (LPARAM)L"Bottom Left");
+        SendMessageW(hComboMode, CB_ADDSTRING, 0, (LPARAM)L"Bottom Right");
+        SendMessageW(hComboMode, CB_SETCURSEL, 0, 0);
+
+
         hBtnAuto = CreateWindowW(L"BUTTON", L"Automation: OFF",
-            WS_CHILD | WS_VISIBLE, 220, 170, 120, 30,
+            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
             hwnd, (HMENU)ID_AUTOMATE,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
             
         // Add Gear Detection button
         hBtnGearDetect = CreateWindowW(L"BUTTON", L"Auto Repair: OFF",
-            WS_CHILD | WS_VISIBLE, 220, 210, 120, 30,
+            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
             hwnd, (HMENU)ID_GEAR_DETECTION,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
 
-        CreateWindowW(L"STATIC", L"Main Window Title:",
-            WS_CHILD | WS_VISIBLE, 10, 215, 120, 20,
+        hMainTitleLabel = CreateWindowW(L"STATIC", L"Main Window Title:",
+            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
             hwnd, nullptr,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
 
         hEditMain = CreateWindowW(L"EDIT", L"",
             WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
-            10, 235, 180, 24, hwnd, (HMENU)ID_EDIT_MAINTITLE,
+            0, 0, 0, 0, hwnd, (HMENU)ID_EDIT_MAINTITLE,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
 
         hLabel = CreateWindowW(L"STATIC", L"Dot: --,--",
-            WS_CHILD | WS_VISIBLE, 10, 265, 200, 20,
+            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, 
             hwnd, (HMENU)ID_LABEL,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
             
-        // Add Equipment Status Label
-        hEquipLabel = CreateWindowW(L"STATIC", 
-            L"Equipment Status:\nEquip1[875,1023]: --\nEquip2[929,1021]: --\nEquip3[993,1025]: --",
-            WS_CHILD | WS_VISIBLE, 10, 290, 400, 90,
-            hwnd, (HMENU)ID_EQUIP_STATUS_LABEL,
-            ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
+        
 
         SetTimer(hwnd, IDT_POLL_TIMER, 250, nullptr);
+
+        RECT rc;
+        GetClientRect(hwnd, &rc);
+        LayoutChildWindows(hwnd, rc.right - rc.left, rc.bottom - rc.top);
         break;
     }
 
@@ -274,16 +338,23 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             break;
 
+            case ID_SYNC_MODE :
+            if (HIWORD(wParam) == CBN_SELCHANGE && hComboMode) {
+                int sel = (int)SendMessageW(hComboMode, CB_GETCURSEL, 0, 0);
+                currentMode = static_cast<SyncTarget>(sel);
+            }
+            break;
+
         case ID_SPAWN:
             ::DoSpawn(hwnd);
             break;
 
         case ID_FIND_DOT:
-            SyncFollowersWithMain(hEditMain, hwnd);
+            SyncFollowers(hEditMain, hwnd, currentMode);
             break;
 
         case ID_SYNC_FOLLOWER:
-            SyncFollowersWithMain(hEditMain, hwnd);
+            SyncFollowers(hEditMain, hwnd, currentMode);
             break;
 
         case ID_AUTOMATE:
@@ -312,6 +383,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             break;
         }
+        break;
+    }
+    case WM_SIZE: {
+        LayoutChildWindows(hwnd, LOWORD(lParam), HIWORD(lParam));
         break;
     }
 
@@ -366,7 +441,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR pCmdLine, int nCmdShow
 
     HWND hwnd = CreateWindowExW(
         0, wc.lpszClassName, L"MitosisOG Patcher",
-        WS_OVERLAPPEDWINDOW & ~WS_SIZEBOX,
+        WS_OVERLAPPEDWINDOW | WS_SIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, 520, 400,
         nullptr, nullptr, hInstance, nullptr
     );

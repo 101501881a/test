@@ -35,8 +35,38 @@ done:
 }
 
 bool ShouldSpawn(HWND hwnd) {
+    const int X = 59;
+    const int Y = 1024;
+
+    RECT rc{};
+    if (!GetClientRect(hwnd, &rc))
+        return false;
+
     HDC hdc = GetDC(hwnd);
-    COLORREF c = GetPixel(hdc, 59, 1024);
+    
+    int sumR = 0, sumG = 0, sumB = 0;
+    int count = 0;
+
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            int px = X + dx;
+            int py = Y + dy;
+            if (px >= rc.left && px < rc.right && py >= rc.top && py < rc.bottom) {
+                COLORREF c = GetPixel(hdc, px, py);
+                sumR += GetRValue(c);
+                sumG += GetGValue(c);
+                sumB += GetBValue(c);
+                ++count;
+            }
+        }
+    }
+
     ReleaseDC(hwnd, hdc);
-    return GetRValue(c) == 0xFD && GetGValue(c) == 0xCC && GetBValue(c) == 0x32;
+   
+
+    if (count == 0)
+        return false;
+
+    COLORREF avg = RGB(sumR / count, sumG / count, sumB / count);
+    return GetRValue(avg) == 0xFD && GetGValue(avg) == 0xCC && GetBValue(avg) == 0x32;
 }

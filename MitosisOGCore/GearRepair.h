@@ -47,3 +47,5 @@ bool IsGearDetectionRunning();
 
 // For debugging the pixel color at the equipment points
 COLORREF GetDebugPixelColor(HWND hwnd, int x, int y);
+// Get the average color around a point using a square radius
+COLORREF GetAveragePixelColor(HWND hwnd, int x, int y, int radius);

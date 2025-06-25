@@ -30,7 +30,7 @@ void AutomationThread(HWND hwndEdit, HWND hwnd) {
         if (mainW)
             DoSpawn(mainW);
 
-        SyncFollowersWithMain(hwndEdit, hwnd);
+        SyncFollowers(hwndEdit, hwnd);
 
         // small delay in 10 chunks of 100ms = 1s
         for (int i = 0; i < 10 && running; ++i)
