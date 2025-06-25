@@ -12,6 +12,11 @@
 #include <vector>
 #include <memory>
 #include "WorkerPool.h"
+#include <cmath>
+
+
+// Control ID used for the equipment status label in the main UI
+#define ID_EQUIP_STATUS 1012
 
 // Global variables for the detection thread
 static std::thread mainDetectionThread;
@@ -21,6 +26,7 @@ static HWND mainStatusWindow = nullptr;  // To update status label
 static std::mutex statusMutex;  // For thread-safe status updates
 static std::unique_ptr<WorkerPool> repairPool;
 
+static constexpr double BROKEN_MATCH_THRESHOLD = 75.0;
 // Memory patching offsets - same as used in Spawning.cpp
 static constexpr uintptr_t OFFX = 0x1866F10;  // Memory offset for X coordinate
 static constexpr uintptr_t OFFY = OFFX + 4;   // Memory offset for Y coordinate
@@ -98,6 +104,19 @@ static bool IsBrokenGear(COLORREF color) {
     return isSimilarChannels && isInGrayRange;
 }
 
+static double GetBrokenGearMatchPercent(COLORREF color) {
+    const int target = 0x2C; // 44 decimal
+    int dr = GetRValue(color) - target;
+    int dg = GetGValue(color) - target;
+    int db = GetBValue(color) - target;
+    double dist = sqrt(static_cast<double>(dr * dr + dg * dg + db * db));
+    const double maxDist = sqrt(3.0 * 255.0 * 255.0);
+    double match = 1.0 - dist / maxDist;
+    if (match < 0.0) match = 0.0;
+    return match * 100.0; // percentage
+}
+
+
 GearRepairCoords GetDefaultGearRepairCoords(HWND hwnd) {
     GearRepairCoords coords{ };
 
@@ -138,25 +157,6 @@ GearRepairCoords GetDefaultGearRepairCoords(HWND hwnd) {
     coords.backButtonY = static_cast<int>(34 * scaleY);
 
     return coords;
-}
-
-bool DetectBrokenGear(HWND hwnd, const GearRepairCoords& coords, bool& equip1Broken, bool& equip2Broken, bool& equip3Broken) {
-    if (!hwnd || !IsWindow(hwnd)) {
-        equip1Broken = equip2Broken = equip3Broken = false;
-        return false;
-    }
-
-    // Get average pixel colors around the equipment locations
-    COLORREF equip1Color = GetAveragePixelColor(hwnd, coords.equipment1X, coords.equipment1Y, PIXEL_RADIUS);
-    COLORREF equip2Color = GetAveragePixelColor(hwnd, coords.equipment2X, coords.equipment2Y, PIXEL_RADIUS);
-    COLORREF equip3Color = GetAveragePixelColor(hwnd, coords.equipment3X, coords.equipment3Y, PIXEL_RADIUS);
-
-    // Check if colors indicate broken gear (dark gray)
-    equip1Broken = IsBrokenGear(equip1Color);
-    equip2Broken = IsBrokenGear(equip2Color);
-    equip3Broken = IsBrokenGear(equip3Color);
-
-    return equip1Broken || equip2Broken || equip3Broken;
 }
 
 // Patched click function similar to how Spawning.cpp does it
@@ -240,7 +240,8 @@ void RepairEquipment(HWND hwnd, const GearRepairCoords& coords, int equipIndex) 
 
 void UpdateStatusLabel(HWND statusWindow, HWND gameWindow, const GearRepairCoords& coords,
     bool equip1Broken, bool equip2Broken, bool equip3Broken,
-    COLORREF equip1Color, COLORREF equip2Color, COLORREF equip3Color) {
+    COLORREF equip1Color, COLORREF equip2Color, COLORREF equip3Color,
+    double match1, double match2, double match3) {
     if (!statusWindow || !IsWindow(statusWindow))
         return;
 
@@ -253,16 +254,19 @@ void UpdateStatusLabel(HWND statusWindow, HWND gameWindow, const GearRepairCoord
     // Format status message with color values for debugging
     wchar_t statusMsg[512];
     swprintf_s(statusMsg,
-        L"Equipment Status for \"%s\":\nEquip1[%d,%d]: %s (RGB:%d,%d,%d)\nEquip2[%d,%d]: %s (RGB:%d,%d,%d)\nEquip3[%d,%d]: %s (RGB:%d,%d,%d)",
+        L"Equipment Status for \"%s\":\n"
+        L"Equip1[%d,%d]: %s (%.0f%%) RGB:%d,%d,%d\n"
+        L"Equip2[%d,%d]: %s (%.0f%%) RGB:%d,%d,%d\n"
+        L"Equip3[%d,%d]: %s (%.0f%%) RGB:%d,%d,%d",
         windowTitle,
         coords.equipment1X, coords.equipment1Y,
-        equip1Broken ? L"BROKEN" : L"OK",
+        equip1Broken ? L"BROKEN" : L"OK", match1,
         GetRValue(equip1Color), GetGValue(equip1Color), GetBValue(equip1Color),
         coords.equipment2X, coords.equipment2Y,
-        equip2Broken ? L"BROKEN" : L"OK",
+        equip2Broken ? L"BROKEN" : L"OK", match2,
         GetRValue(equip2Color), GetGValue(equip2Color), GetBValue(equip2Color),
         coords.equipment3X, coords.equipment3Y,
-        equip3Broken ? L"BROKEN" : L"OK",
+        equip3Broken ? L"BROKEN" : L"OK", match3,
         GetRValue(equip3Color), GetGValue(equip3Color), GetBValue(equip3Color)
     );
 
@@ -270,7 +274,7 @@ void UpdateStatusLabel(HWND statusWindow, HWND gameWindow, const GearRepairCoord
     std::lock_guard<std::mutex> lock(statusMutex);
 
     // Find status label and update it
-    HWND hStatusLabel = GetDlgItem(statusWindow, 1007);
+    HWND hStatusLabel = GetDlgItem(statusWindow, ID_EQUIP_STATUS);
     if (hStatusLabel) {
         SetWindowTextW(hStatusLabel, statusMsg);
     }
@@ -289,23 +293,21 @@ void RepairGearThread(HWND gameWindow, HWND mainWindow) {
         if (ignoredWindows.count(gameWindow) > 0) return;
     }
 
-    // Detect if any equipment is broken
-    bool equip1Broken = false;
-    bool equip2Broken = false;
-    bool equip3Broken = false;
-
     // Get the pixel colors for debugging
-    COLORREF equip1Color = GetAveragePixelColor(gameWindow, coords.equipment1X, coords.equipment1Y, PIXEL_RADIUS);
-    COLORREF equip2Color = GetAveragePixelColor(gameWindow, coords.equipment2X, coords.equipment2Y, PIXEL_RADIUS);
-    COLORREF equip3Color = GetAveragePixelColor(gameWindow, coords.equipment3X, coords.equipment3Y, PIXEL_RADIUS);
+    double match1 = GetBrokenGearMatchPercent(equip1Color);
+    double match2 = GetBrokenGearMatchPercent(equip2Color);
+    double match3 = GetBrokenGearMatchPercent(equip3Color);
 
-    // Detect if equipment is broken
-    DetectBrokenGear(gameWindow, coords, equip1Broken, equip2Broken, equip3Broken);
+    // Determine broken status based on the match percentage
+    bool equip1Broken = match1 >= BROKEN_MATCH_THRESHOLD;
+    bool equip2Broken = match2 >= BROKEN_MATCH_THRESHOLD;
+    bool equip3Broken = match3 >= BROKEN_MATCH_THRESHOLD;
 
-    // Update status label
+    
+   // Update status label with match percentages
     UpdateStatusLabel(mainWindow, gameWindow, coords, equip1Broken, equip2Broken, equip3Broken,
-        equip1Color, equip2Color, equip3Color);
-
+        equip1Color, equip2Color, equip3Color,
+        match1, match2, match3);
     // Check if repair is needed and not in cooldown
     bool needsRepair = false;
     int equipToRepair = -1;

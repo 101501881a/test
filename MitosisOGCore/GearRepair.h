@@ -27,8 +27,7 @@ struct GearRepairCoords {
     int screenHeight;
 };
 
-// Checks if gear needs repair by looking at specified coordinates
-bool DetectBrokenGear(HWND hwnd, const GearRepairCoords& coords, bool& equip1Broken, bool& equip2Broken, bool& equip3Broken);
+
 
 // Initialize default gear repair coordinates scaled to the given window size
 GearRepairCoords GetDefaultGearRepairCoords(HWND hwnd);

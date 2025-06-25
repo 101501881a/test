@@ -29,7 +29,8 @@ enum ControlIDs {
     ID_SYNC_MODE,
     ID_LABEL,
     ID_EDIT_MAINTITLE,
-    IDT_POLL_TIMER
+    IDT_POLL_TIMER,
+    ID_EQUIP_STATUS
 };
 
 static std::wstring              accountDir;
@@ -295,8 +296,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
 
         hLabel = CreateWindowW(L"STATIC", L"Dot: --,--",
-            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, 
+            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
             hwnd, (HMENU)ID_LABEL,
+            ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
+
+        // Label for equipment repair status
+        hEquipLabel = CreateWindowW(L"STATIC", L"Equip Status: N/A",
+            WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 0, 0,
+            hwnd, (HMENU)ID_EQUIP_STATUS,
             ((LPCREATESTRUCT)lParam)->hInstance, nullptr);
             
         
