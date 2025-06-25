@@ -37,7 +37,9 @@ done:
 bool ShouldSpawn(HWND hwnd) {
     const int X = 59;
     const int Y = 1024;
-
+    
+    const int CHECK_X = 1321;
+    const int CHECK_Y = 1013;
     RECT rc{};
     if (!GetClientRect(hwnd, &rc))
         return false;
@@ -46,6 +48,7 @@ bool ShouldSpawn(HWND hwnd) {
     
     int sumR = 0, sumG = 0, sumB = 0;
     int count = 0;
+    bool checkColorMatch = false;
 
     for (int dy = -1; dy <= 1; ++dy) {
         for (int dx = -1; dx <= 1; ++dx) {
@@ -61,12 +64,18 @@ bool ShouldSpawn(HWND hwnd) {
         }
     }
 
+    if (CHECK_X >= rc.left && CHECK_X < rc.right && CHECK_Y >= rc.top && CHECK_Y < rc.bottom) {
+        COLORREF c2 = GetPixel(hdc, CHECK_X, CHECK_Y);
+        checkColorMatch = (GetRValue(c2) == 0xFE && GetGValue(c2) == 0xB5 && GetBValue(c2) == 0x00);
+    }
+
     ReleaseDC(hwnd, hdc);
    
 
-    if (count == 0)
+    if (count == 0 || !checkColorMatch)
         return false;
 
     COLORREF avg = RGB(sumR / count, sumG / count, sumB / count);
-    return GetRValue(avg) == 0xFD && GetGValue(avg) == 0xCC && GetBValue(avg) == 0x32;
+    bool baseMatch = GetRValue(avg) == 0xFD && GetGValue(avg) == 0xCC && GetBValue(avg) == 0x32;
+    return baseMatch && checkColorMatch;
 }

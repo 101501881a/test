@@ -82,21 +82,20 @@ static bool IsBrokenGear(COLORREF color) {
     BYTE g = GetGValue(color);
     BYTE b = GetBValue(color);
 
-    // Check if it's a dark gray color (all channels have similar values)
-    // Allow range between 0,0,0 and 44,44,44 with specific inclusion for 2C,2C,2C
+    // Check if it's a gray color (all channels have similar values)
+    // Allow range from pure black up to a light gray (~220,220,220)
     const int MAX_TOLERANCE = 5; // Max difference between RGB channels
 
     bool isSimilarChannels = (abs(r - g) <= MAX_TOLERANCE &&
         abs(r - b) <= MAX_TOLERANCE &&
         abs(g - b) <= MAX_TOLERANCE);
 
-    // Check if it's in the gray range (between 0 and 44)
-    bool isInGrayRange = (r >= 0 && r <= 40);
+    // Check if it's in the gray range (0 to 220)
+    bool isInGrayRange = (r <= 220);
 
-    // Specifically check for #2C2C2C
-    bool is2C = (r == 0x2C && g == 0x2C && b == 0x2C);
-
-    return (isSimilarChannels && isInGrayRange) || is2C;
+    // Previously had a special check for #2C2C2C; with the expanded
+    // range it's no longer necessary.
+    return isSimilarChannels && isInGrayRange;
 }
 
 GearRepairCoords GetDefaultGearRepairCoords(HWND hwnd) {
@@ -123,13 +122,12 @@ GearRepairCoords GetDefaultGearRepairCoords(HWND hwnd) {
     double scaleX = coords.screenWidth / BASE_WIDTH;
     double scaleY = coords.screenHeight / BASE_HEIGHT;
 
-    // Equipment detection coordinates
-    coords.equipment1X = static_cast<int>(875 * scaleX);
-    coords.equipment1Y = static_cast<int>(1023 * scaleY);
-    coords.equipment2X = static_cast<int>(929 * scaleX);
-    coords.equipment2Y = static_cast<int>(1021 * scaleY);
-    coords.equipment3X = static_cast<int>(993 * scaleX);
-    coords.equipment3Y = static_cast<int>(1025 * scaleY);
+    coords.equipment1X = static_cast<int>(872 * scaleX);
+    coords.equipment1Y = static_cast<int>(1022 * scaleY);
+    coords.equipment2X = static_cast<int>(930 * scaleX);
+    coords.equipment2Y = static_cast<int>(1022 * scaleY);
+    coords.equipment3X = static_cast<int>(992 * scaleX);
+    coords.equipment3Y = static_cast<int>(1023 * scaleY);
 
     // Repair sequence coordinates
     coords.repairButtonX = static_cast<int>(1721 * scaleX);
