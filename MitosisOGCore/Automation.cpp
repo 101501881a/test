@@ -8,7 +8,7 @@
 static std::atomic<bool> running{ false };
 static std::thread       thr;
 
-void AutomationThread(HWND hwndEdit, HWND hwnd) {
+void AutomationThread(HWND hwndEdit, HWND hwnd, SyncTarget mode) {
     while (running) {
         // find main
         wchar_t mainTitle[256];
@@ -30,7 +30,7 @@ void AutomationThread(HWND hwndEdit, HWND hwnd) {
         if (mainW)
             DoSpawn(mainW);
 
-        SyncFollowers(hwndEdit, hwnd);
+        SyncFollowers(hwndEdit, hwnd, mode);
 
         // small delay in 10 chunks of 100ms = 1s
         for (int i = 0; i < 10 && running; ++i)
@@ -38,10 +38,10 @@ void AutomationThread(HWND hwndEdit, HWND hwnd) {
     }
 }
 
-void StartAutomation(HWND hwndEdit, HWND hwnd) {
+void StartAutomation(HWND hwndEdit, HWND hwnd, SyncTarget mode) {
     if (!running) {
         running = true;
-        thr = std::thread(AutomationThread, hwndEdit, hwnd);
+        thr = std::thread(AutomationThread, hwndEdit, hwnd, mode);
     }
 }
 

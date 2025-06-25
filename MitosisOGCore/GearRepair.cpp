@@ -1,5 +1,6 @@
 ﻿#include "GearRepair.h"
 #include "CommonHelpers.h"
+#include "MinimapScanner.h"
 #include "Patcher.h"
 #include <thread>
 #include <atomic>
@@ -359,7 +360,8 @@ void DoRepairAllGear(HWND mainWindow) {
             if (hwnd == mainWindow) {
                 continue;
             }
-
+            if (!ShouldSpawn(hwnd))
+                continue;
             // Launch a separate thread for each window
             std::lock_guard<std::mutex> lock(repairThreadsMutex);
             repairThreads.push_back(std::thread(RepairGearThread, hwnd, mainWindow));
@@ -372,7 +374,7 @@ void GearDetectionThread(HWND mainWindow) {
         DoRepairAllGear(mainWindow);
 
         // Sleep between checks
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1000));
     }
 
     detectionRunning = false;

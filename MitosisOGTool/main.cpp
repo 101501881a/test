@@ -360,7 +360,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case ID_AUTOMATE:
             if (!automationRunning.load()) {
                 automationRunning = true;
-                StartAutomation(hEditMain, hwnd);
+                StartAutomation(hEditMain, hwnd, currentMode);
                 SetWindowTextW(hBtnAuto, L"Automation: ON");
             }
             else {
