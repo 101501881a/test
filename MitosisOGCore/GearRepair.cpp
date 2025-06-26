@@ -26,7 +26,7 @@ static HWND mainStatusWindow = nullptr;  // To update status label
 static std::mutex statusMutex;  // For thread-safe status updates
 static std::unique_ptr<WorkerPool> repairPool;
 
-static constexpr double BROKEN_MATCH_THRESHOLD = 75.0;
+static constexpr double BROKEN_MATCH_THRESHOLD = 90.0;
 // Memory patching offsets - same as used in Spawning.cpp
 static constexpr uintptr_t OFFX = 0x1866F10;  // Memory offset for X coordinate
 static constexpr uintptr_t OFFY = OFFX + 4;   // Memory offset for Y coordinate
@@ -38,7 +38,7 @@ static const std::vector<BYTE> ORIGX = { 0x89, 0x1D, 0x2F, 0x60, 0x75, 0x01 };  
 static const std::vector<BYTE> ORIGY = { 0x44, 0x89, 0x3D, 0x2C, 0x60, 0x75, 0x01 };  // Original Y instruction bytes
 
 // Radius for pixel sampling when detecting broken gear
-static constexpr int PIXEL_RADIUS = 10;
+static constexpr int PIXEL_RADIUS = 15;
 
 // Store which windows we've just repaired to avoid continuous repair
 static std::unordered_map<HWND, std::array<bool, 3>> justRepairedMap;
@@ -90,7 +90,7 @@ static bool IsBrokenGear(COLORREF color) {
 
     // Check if it's a gray color (all channels have similar values)
     // Allow range from pure black up to a light gray (~220,220,220)
-    const int MAX_TOLERANCE = 5; // Max difference between RGB channels
+    const int MAX_TOLERANCE = 3; // Max difference between RGB channels
 
     bool isSimilarChannels = (abs(r - g) <= MAX_TOLERANCE &&
         abs(r - b) <= MAX_TOLERANCE &&
@@ -292,6 +292,13 @@ void RepairGearThread(HWND gameWindow, HWND mainWindow) {
         std::lock_guard<std::mutex> lock(ignoredWindowsMutex);
         if (ignoredWindows.count(gameWindow) > 0) return;
     }
+
+    COLORREF equip1Color = GetAveragePixelColor(gameWindow,
+        coords.equipment1X, coords.equipment1Y, PIXEL_RADIUS);
+    COLORREF equip2Color = GetAveragePixelColor(gameWindow,
+        coords.equipment2X, coords.equipment2Y, PIXEL_RADIUS);
+    COLORREF equip3Color = GetAveragePixelColor(gameWindow,
+        coords.equipment3X, coords.equipment3Y, PIXEL_RADIUS);
 
     // Get the pixel colors for debugging
     double match1 = GetBrokenGearMatchPercent(equip1Color);
