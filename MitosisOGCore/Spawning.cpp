@@ -66,7 +66,7 @@ void DoSpawn(HWND mainWindow) {
             CloseHandle(h);
 
             SendClick(w, SX, SY);
-            std::this_thread::sleep_for(std::chrono::milliseconds(120));
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
             // Restore original instructions
             RestoreBytes(pid, base, IOFFX, ORIGX);

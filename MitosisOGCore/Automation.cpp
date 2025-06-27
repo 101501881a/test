@@ -34,7 +34,7 @@ void AutomationThread(HWND hwndEdit, HWND hwnd, SyncTarget mode) {
 
         // small delay in 10 chunks of 100ms = 1s
         for (int i = 0; i < 10 && running; ++i)
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 }
 
