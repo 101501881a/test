@@ -45,7 +45,7 @@
     <ClCompile Include="GearRepair.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="WorkerPool.cpp.cpp">
+    <ClCompile Include="WorkerPool.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>

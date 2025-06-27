@@ -38,7 +38,7 @@ static const std::vector<BYTE> ORIGX = { 0x89, 0x1D, 0x2F, 0x60, 0x75, 0x01 };  
 static const std::vector<BYTE> ORIGY = { 0x44, 0x89, 0x3D, 0x2C, 0x60, 0x75, 0x01 };  // Original Y instruction bytes
 
 // Radius for pixel sampling when detecting broken gear
-static constexpr int PIXEL_RADIUS = 15;
+static constexpr int PIXEL_RADIUS = 7;
 
 // Store which windows we've just repaired to avoid continuous repair
 static std::unordered_map<HWND, std::array<bool, 3>> justRepairedMap;
@@ -90,7 +90,7 @@ static bool IsBrokenGear(COLORREF color) {
 
     // Check if it's a gray color (all channels have similar values)
     // Allow range from pure black up to a light gray (~220,220,220)
-    const int MAX_TOLERANCE = 3; // Max difference between RGB channels
+    const int MAX_TOLERANCE = 1; // Max difference between RGB channels
 
     bool isSimilarChannels = (abs(r - g) <= MAX_TOLERANCE &&
         abs(r - b) <= MAX_TOLERANCE &&

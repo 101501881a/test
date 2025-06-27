@@ -29,7 +29,7 @@
     <ClCompile Include="MinimapScanner.cpp" />
     <ClCompile Include="Patcher.cpp" />
     <ClCompile Include="Spawning.cpp" />
-    <ClCompile Include="WorkerPool.cpp.cpp" />
+    <ClCompile Include="WorkerPool.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AccountManager.h" />

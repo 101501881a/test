@@ -29,4 +29,4 @@ private:
     std::condition_variable            m_cv;
     std::atomic<bool>                  m_stopping{ false };
 };
-#pragma once
+
