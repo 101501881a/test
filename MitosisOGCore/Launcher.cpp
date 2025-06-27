@@ -4,6 +4,8 @@
 bool LaunchMitosis(const std::wstring& exePath, DWORD& outPid) {
     if (!exePath.empty()) {
         STARTUPINFOW si{ sizeof(si) };
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_SHOWNOACTIVATE; // show window without bringing it to the foreground
         PROCESS_INFORMATION pi;
         if (CreateProcessW(
             exePath.c_str(), nullptr,

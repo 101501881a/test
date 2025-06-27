@@ -38,7 +38,7 @@ static const std::vector<BYTE> ORIGX = { 0x89, 0x1D, 0x2F, 0x60, 0x75, 0x01 };  
 static const std::vector<BYTE> ORIGY = { 0x44, 0x89, 0x3D, 0x2C, 0x60, 0x75, 0x01 };  // Original Y instruction bytes
 
 // Radius for pixel sampling when detecting broken gear
-static constexpr int PIXEL_RADIUS = 7;
+static constexpr int PIXEL_RADIUS = 15;
 
 // Store which windows we've just repaired to avoid continuous repair
 static std::unordered_map<HWND, std::array<bool, 3>> justRepairedMap;
@@ -90,14 +90,16 @@ static bool IsBrokenGear(COLORREF color) {
 
     // Check if it's a gray color (all channels have similar values)
     // Allow range from pure black up to a light gray (~220,220,220)
-    const int MAX_TOLERANCE = 1; // Max difference between RGB channels
+    const int MAX_TOLERANCE = 10; // Allow small deviation between channels
+    const BYTE MIN_GRAY = 0x01;  // ignore pure black
+    const BYTE MAX_GRAY = 0xE0;  // cap at light gray
 
     bool isSimilarChannels = (abs(r - g) <= MAX_TOLERANCE &&
         abs(r - b) <= MAX_TOLERANCE &&
         abs(g - b) <= MAX_TOLERANCE);
 
-    // Check if it's in the gray range (0 to 220)
-    bool isInGrayRange = (r <= 220);
+    // Check if it's in the gray range (>= MIN_GRAY and <= MAX_GRAY)
+    bool isInGrayRange = (r >= MIN_GRAY && r <= MAX_GRAY);
 
     // Previously had a special check for #2C2C2C; with the expanded
     // range it's no longer necessary.
@@ -110,7 +112,9 @@ static bool IsUniformGrayArea(HWND hwnd, int x, int y, int radius) {
     HDC hdc = GetDC(hwnd);
     if (!hdc) return false;
 
-    const int MAX_TOLERANCE = 1;
+    const int MAX_TOLERANCE = 10;
+    const BYTE MIN_GRAY = 0x01; // ignore pure black
+    const BYTE MAX_GRAY = 0xE0; // stop at light gray
     for (int dy = -radius; dy <= radius; ++dy) {
         for (int dx = -radius; dx <= radius; ++dx) {
             COLORREF c = GetPixel(hdc, x + dx, y + dy);
@@ -121,7 +125,7 @@ static bool IsUniformGrayArea(HWND hwnd, int x, int y, int radius) {
             bool isSimilar = (abs(r - g) <= MAX_TOLERANCE &&
                 abs(r - b) <= MAX_TOLERANCE &&
                 abs(g - b) <= MAX_TOLERANCE);
-            bool isInGrayRange = (r <= 220);
+            bool isInGrayRange = (r >= MIN_GRAY && r <= MAX_GRAY);
 
             if (!(isSimilar && isInGrayRange)) {
                 ReleaseDC(hwnd, hdc);
@@ -133,7 +137,6 @@ static bool IsUniformGrayArea(HWND hwnd, int x, int y, int radius) {
     ReleaseDC(hwnd, hdc);
     return true;
 }
-
 
 
 static double GetBrokenGearMatchPercent(COLORREF color) {
@@ -173,12 +176,13 @@ GearRepairCoords GetDefaultGearRepairCoords(HWND hwnd) {
     double scaleX = coords.screenWidth / BASE_WIDTH;
     double scaleY = coords.screenHeight / BASE_HEIGHT;
 
-    coords.equipment1X = static_cast<int>(872 * scaleX);
-    coords.equipment1Y = static_cast<int>(1022 * scaleY);
-    coords.equipment2X = static_cast<int>(930 * scaleX);
-    coords.equipment2Y = static_cast<int>(1022 * scaleY);
-    coords.equipment3X = static_cast<int>(992 * scaleX);
-    coords.equipment3Y = static_cast<int>(1023 * scaleY);
+    // Updated detection coordinates
+    coords.equipment1X = static_cast<int>(901 * scaleX);
+    coords.equipment1Y = static_cast<int>(1036 * scaleY);
+    coords.equipment2X = static_cast<int>(954 * scaleX);
+    coords.equipment2Y = static_cast<int>(1039 * scaleY);
+    coords.equipment3X = static_cast<int>(1014 * scaleX);
+    coords.equipment3Y = static_cast<int>(1040 * scaleY);
 
     // Repair sequence coordinates
     coords.repairButtonX = static_cast<int>(1721 * scaleX);
