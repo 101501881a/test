@@ -14,7 +14,7 @@
 #include "WorkerPool.h"
 #include <cmath>
 
-
+/gg
 // Control ID used for the equipment status label in the main UI
 #define ID_EQUIP_STATUS 1012
 
