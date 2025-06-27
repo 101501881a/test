@@ -14,7 +14,7 @@
 #include "WorkerPool.h"
 #include <cmath>
 
-/gg
+
 // Control ID used for the equipment status label in the main UI
 #define ID_EQUIP_STATUS 1012
 
@@ -26,7 +26,7 @@ static HWND mainStatusWindow = nullptr;  // To update status label
 static std::mutex statusMutex;  // For thread-safe status updates
 static std::unique_ptr<WorkerPool> repairPool;
 
-static constexpr double BROKEN_MATCH_THRESHOLD = 90.0;
+
 // Memory patching offsets - same as used in Spawning.cpp
 static constexpr uintptr_t OFFX = 0x1866F10;  // Memory offset for X coordinate
 static constexpr uintptr_t OFFY = OFFX + 4;   // Memory offset for Y coordinate
@@ -103,6 +103,38 @@ static bool IsBrokenGear(COLORREF color) {
     // range it's no longer necessary.
     return isSimilarChannels && isInGrayRange;
 }
+
+
+
+static bool IsUniformGrayArea(HWND hwnd, int x, int y, int radius) {
+    HDC hdc = GetDC(hwnd);
+    if (!hdc) return false;
+
+    const int MAX_TOLERANCE = 1;
+    for (int dy = -radius; dy <= radius; ++dy) {
+        for (int dx = -radius; dx <= radius; ++dx) {
+            COLORREF c = GetPixel(hdc, x + dx, y + dy);
+            BYTE r = GetRValue(c);
+            BYTE g = GetGValue(c);
+            BYTE b = GetBValue(c);
+
+            bool isSimilar = (abs(r - g) <= MAX_TOLERANCE &&
+                abs(r - b) <= MAX_TOLERANCE &&
+                abs(g - b) <= MAX_TOLERANCE);
+            bool isInGrayRange = (r <= 220);
+
+            if (!(isSimilar && isInGrayRange)) {
+                ReleaseDC(hwnd, hdc);
+                return false;
+            }
+        }
+    }
+
+    ReleaseDC(hwnd, hdc);
+    return true;
+}
+
+
 
 static double GetBrokenGearMatchPercent(COLORREF color) {
     const int target = 0x2C; // 44 decimal
@@ -305,10 +337,13 @@ void RepairGearThread(HWND gameWindow, HWND mainWindow) {
     double match2 = GetBrokenGearMatchPercent(equip2Color);
     double match3 = GetBrokenGearMatchPercent(equip3Color);
 
-    // Determine broken status based on the match percentage
-    bool equip1Broken = match1 >= BROKEN_MATCH_THRESHOLD;
-    bool equip2Broken = match2 >= BROKEN_MATCH_THRESHOLD;
-    bool equip3Broken = match3 >= BROKEN_MATCH_THRESHOLD;
+    // Determine broken status by ensuring only gray pixels are present
+    bool equip1Broken = IsUniformGrayArea(gameWindow,
+        coords.equipment1X, coords.equipment1Y, PIXEL_RADIUS);
+    bool equip2Broken = IsUniformGrayArea(gameWindow,
+        coords.equipment2X, coords.equipment2Y, PIXEL_RADIUS);
+    bool equip3Broken = IsUniformGrayArea(gameWindow,
+        coords.equipment3X, coords.equipment3Y, PIXEL_RADIUS);
 
     
    // Update status label with match percentages
